@@ -46,6 +46,56 @@ class sfYaml
   }
 
   /**
+   * Loads a YAML file into a PHP array.
+   *
+   * The file is included, so it may contain PHP code. If it returns an array,
+   * that array is returned as is.
+   *
+   * @param string $filename Path of the YAML file
+   * @param string $encoding Encoding of the file content and of the returned strings
+   *
+   * @return mixed The YAML converted to a PHP value
+   *
+   * @throws InvalidArgumentException If the YAML is not valid
+   */
+  public static function parseFile($filename, $encoding = 'UTF-8')
+  {
+    ob_start();
+    $retval = include($filename);
+    $content = ob_get_clean();
+
+    // if an array is returned by the config file assume it's in plain php form else in YAML
+    if (is_array($retval)) {
+      return $retval;
+    }
+
+    try {
+      return self::doParse($content, $encoding);
+    } catch (Exception $e) {
+      throw new InvalidArgumentException(sprintf('Unable to parse file "%s": %s', $filename, $e->getMessage()));
+    }
+  }
+
+  /**
+   * Loads a YAML string into a PHP array.
+   *
+   * @param string $input    A string containing YAML
+   * @param string $encoding Encoding of the input and of the returned strings
+   *
+   * @return mixed The YAML converted to a PHP value
+   *
+   * @throws InvalidArgumentException If the YAML is not valid
+   */
+  public static function parse($input, $encoding = 'UTF-8')
+  {
+    try {
+      return self::doParse($input, $encoding);
+    } catch (Exception $e) {
+      throw new InvalidArgumentException(sprintf('Unable to parse string: %s', $e->getMessage()));
+    }
+  }
+
+  /**
    * Loads YAML into a PHP array.
    *
    * The load method, when supplied with a YAML stream (string or file),
@@ -57,44 +107,60 @@ class sfYaml
    *   print_r($array);
    *  </code>
    *
-   * @param string $input Path of YAML file or string containing YAML
+   * @param string $input    Path of YAML file or string containing YAML
+   * @param string $encoding Encoding of the input and of the returned strings
    *
    * @return array The YAML converted to a PHP array
    *
    * @throws InvalidArgumentException If the YAML is not valid
    */
-  public static function load($input)
+  public static function load($input, $encoding = 'UTF-8')
   {
-    $file = '';
-
-    // if input is a file, process it
-    if (strpos($input, "\n") === false && is_file($input)) {
-      $file = $input;
-
-      ob_start();
-      $retval = include($input);
-      $content = ob_get_clean();
-
-      // if an array is returned by the config file assume it's in plain php form else in YAML
-      $input = is_array($retval) ? $retval : $content;
-    }
-
-    // if an array is returned by the config file assume it's in plain php form else in YAML
     if (is_array($input)) {
       return $input;
     }
 
+    // if input is a file, process it
+    if (strpos($input, "\n") === false && is_file($input)) {
+      return self::parseFile($input, $encoding);
+    }
+
+    return self::parse($input, $encoding);
+  }
+
+  protected static function doParse($input, $encoding = 'UTF-8')
+  {
     require_once dirname(__FILE__).'/sfYamlParser.php';
 
     $yaml = new sfYamlParser();
+    $encoding = strtoupper($encoding);
 
-    try {
-      $ret = $yaml->parse($input);
-    } catch (Exception $e) {
-      throw new InvalidArgumentException(sprintf('Unable to parse %s: %s', $file ? sprintf('file "%s"', $file) : 'string', $e->getMessage()));
+    if ('UTF-8' === $encoding) {
+      return $yaml->parse($input);
     }
 
-    return $ret;
+    return self::convertEncoding($yaml->parse(mb_convert_encoding($input, 'UTF-8', $encoding)), $encoding);
+  }
+
+  /**
+   * Converts all the strings of a parsed value, array keys included, from UTF-8 to the given encoding.
+   */
+  protected static function convertEncoding($value, $encoding)
+  {
+    if (is_string($value)) {
+      return mb_convert_encoding($value, $encoding, 'UTF-8');
+    }
+
+    if (!is_array($value)) {
+      return $value;
+    }
+
+    $result = array();
+    foreach ($value as $key => $item) {
+      $result[self::convertEncoding($key, $encoding)] = self::convertEncoding($item, $encoding);
+    }
+
+    return $result;
   }
 
   /**
