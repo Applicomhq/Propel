@@ -731,7 +731,8 @@ class Propel
             }
             $key = constant($key);
 
-            $value = $optiondata['value'];
+            // options can be given as array('value' => ...) or directly as a scalar
+            $value = is_array($optiondata) ? $optiondata['value'] : $optiondata;
             if (is_string($value) && strpos($value, '::') !== false) {
                 if (!defined($value)) {
                     throw new PropelException("Invalid PDO option/attribute value specified: " . $value);
